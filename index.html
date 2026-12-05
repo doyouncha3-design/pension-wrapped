@@ -218,6 +218,9 @@ h2{font-size:24px;line-height:1.42;font-weight:700;letter-spacing:-.01em;text-wr
 
 /* 7: 골드 카드 */
 .light .eyebrow{color:var(--wine)}
+/* 7번 카드 강조: 와인색 글자 + 형광펜 밑줄 */
+.hl{font-style:normal;color:var(--wine);background:linear-gradient(transparent 60%,rgba(246,235,211,.85) 60%);padding:0 3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.hl.big-n{font-size:1.2em;font-weight:800}
 .pill{align-self:flex-start;font-size:14px;font-weight:600;padding:7px 12px;border-radius:999px;background:rgba(14,26,51,.1)}
 .small{font-size:14px;line-height:1.5;opacity:.8}
 .alert{font-size:16px;font-weight:700;line-height:1.5;padding:11px 13px;border-radius:12px;background:var(--navy);color:var(--cream)}
@@ -545,7 +548,7 @@ function render(d) {
   else c7 = `
     <p class="eyebrow r">12월 31일까지 남은 날</p>
     <div class="big r" ${D(0, .15)}>${left === 0 ? 'D-DAY' : 'D-' + left}</div>
-    <h2 class="r" ${D(0, .3)}>${target}<br>${n(r.room)}만원 더 넣으면<br>세금을 약 ${f1(r.extraCredit)}만원<br>줄일 수 있어요 <span class="small">(예상)</span></h2>
+    <h2 class="r" ${D(0, .3)}>${target}<br><em class="hl big-n">${n(r.room)}만원</em> 더 넣으면<br>세금을 약 <em class="hl big-n">${f1(r.extraCredit)}만원</em><br><em class="hl">줄일 수 있어요</em> <span class="small">(예상)</span></h2>
     ${r.savingsFull ? '' : `<p class="small r" ${D(0, .4)}>연금저축은 ${CONFIG.savingsLimit}만원까지만 공제 대상이에요.</p>`}
     <p class="pill r" ${D(0, .5)}>공제율 ${rate} 기준 · 지금 공제 대상 ${n(r.recognized)}만원</p>
     ${left === 0 ? `<p class="alert r" ${D(0, .6)}>오늘이 마지막 날이에요. 금융회사별 입금 마감 시간을 확인하세요.</p>` : ''}`;
