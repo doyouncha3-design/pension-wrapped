@@ -560,6 +560,11 @@ function render(d) {
     : `12월 31일까지 ${target} ${n(r.room)}만원 더 넣으면 세금을 약 ${f1(r.extraCredit)}만원 더 줄일 수 있어요(예상).`;
   data.line = line;
   // 결과 카드용: 7번 카드와 같은 강조
+  data.segs = past || r.maxed ? null : [
+    [{ t: `12월 31일까지 ${target}` }],
+    [{ t: `${n(r.room)}만원`, hl: 1, big: 1 }, { t: ' 더 넣으면' }],
+    [{ t: '세금을 약 ' }, { t: `${f1(r.extraCredit)}만원`, hl: 1, big: 1 }, { t: ' ' }, { t: '줄일 수 있어요', hl: 1 }, { t: ' (예상)', small: 1 }]
+  ];
   const lineHtml = past || r.maxed ? line
     : `12월 31일까지 ${target}<br><em class="hl big-n">${n(r.room)}만원</em> 더 넣으면<br>세금을 약 <em class="hl big-n">${f1(r.extraCredit)}만원</em> <em class="hl">줄일 수 있어요</em><span class="small">(예상)</span>`;
 
@@ -741,6 +746,25 @@ function wrap(g, text, x, y, maxW, lh) {
   if (line) g.fillText(line, x, y);
   return y + lh;
 }
+// 한 줄을 여러 조각으로 나눠 그림: hl=와인색+금색 형광펜, big=큰 글씨, small=작은 글씨 (가운데 정렬)
+function drawSegs(g, lines, cx, y, lh) {
+  g.textAlign = 'left';
+  for (const segs of lines) {
+    const size = s => s.small ? 30 : s.big ? 50 : 40;
+    const font = s => `${s.small ? 500 : s.big ? 800 : 700} ${size(s)}px ${FONT}`;
+    const ws = segs.map(s => (g.font = font(s), g.measureText(s.t).width));
+    let x = cx - ws.reduce((a, b) => a + b, 0) / 2;
+    segs.forEach((s, i) => {
+      if (s.hl) { g.fillStyle = 'rgba(232,182,90,.6)'; g.fillRect(x - 4, y - size(s) * .3, ws[i] + 8, size(s) * .42); }
+      g.font = font(s);
+      g.fillStyle = s.hl ? '#7A2E3B' : s.small ? 'rgba(14,26,51,.7)' : '#0E1A33';
+      g.fillText(s.t, x, y);
+      x += ws[i];
+    });
+    y += lh;
+  }
+  return y;
+}
 const loadImg = src => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = src; });
 async function poster() {
   const { r, t, T } = data, W = 1080, H = 1920;
@@ -751,11 +775,11 @@ async function poster() {
   let seed = 7; const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   for (let i = 0; i < 140; i++) { g.fillStyle = `rgba(246,235,211,${.15 + rand() * .5})`; g.beginPath(); g.arc(rand() * W, rand() * H, .8 + rand() * 2.4, 0, 6.283); g.fill(); }
   g.textAlign = 'center';
-  g.fillStyle = '#E8B65A'; g.font = `700 44px ${FONT}`; g.fillText(`나의 연금 Wrapped ${Y}`, W / 2, 160);
-  g.fillStyle = 'rgba(0,0,0,.18)'; g.beginPath(); g.arc(W / 2, 470, 250, 0, 6.283); g.fill();
-  try { g.drawImage(await loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(CHAR[t.key])), W / 2 - 250, 220, 500, 500); } catch (e) {}
-  g.fillStyle = '#F6EBD3'; g.font = `800 96px ${FONT}`; g.fillText(T.name, W / 2, 850);
-  let y = 930;
+  g.fillStyle = '#E8B65A'; g.font = `700 44px ${FONT}`; g.fillText(`나의 연금 Wrapped ${Y}`, W / 2, 140);
+  g.fillStyle = 'rgba(0,0,0,.18)'; g.beginPath(); g.arc(W / 2, 430, 220, 0, 6.283); g.fill();
+  try { g.drawImage(await loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(CHAR[t.key])), W / 2 - 220, 210, 440, 440); } catch (e) {}
+  g.fillStyle = '#F6EBD3'; g.font = `800 96px ${FONT}`; g.fillText(T.name, W / 2, 780);
+  let y = 860;
   // 닮은 MBTI 배지
   g.font = `700 40px ${FONT}`;
   const badge = `닮은 MBTI  ${T.mbti}  ·  ${T.nick}`, bwid = g.measureText(badge).width + 70;
@@ -763,22 +787,23 @@ async function poster() {
   g.beginPath(); g.roundRect ? g.roundRect(W / 2 - bwid / 2, y - 48, bwid, 70, 35) : g.rect(W / 2 - bwid / 2, y - 48, bwid, 70); g.stroke();
   g.fillStyle = '#E8B65A'; g.fillText(badge, W / 2, y);
   y += 80;
-  if (t.unknown) { g.font = `700 40px ${FONT}`; g.fillText(UNKNOWN.tag, W / 2, y); y += 64; }
+  if (t.unknown) { g.font = `700 40px ${FONT}`; g.fillText(UNKNOWN.tag, W / 2, y); y += 60; }
   g.fillStyle = 'rgba(246,235,211,.85)'; g.font = `400 36px ${FONT}`;
   for (const s of T.desc.split(/(?<=\.) /)) y = wrap(g, s, W / 2, y, 860, 54);
-  y += 24;
-  // 숫자 상자
+  y += 20;
+  // 크림색 상자: 숫자 3줄 + 구분선 + 요약 문장 (결과 카드와 같은 구성)
   const bx = 90, bw = W - 180, rows = [['올해 넣은 돈', n(r.paid) + '만원'], ['공제 한도 채움', r.pct + '%'], ['예상 세액공제액', '약 ' + f1(r.credit) + '만원']];
   g.fillStyle = '#F6EBD3';
-  g.beginPath(); g.roundRect ? g.roundRect(bx, y, bw, 390, 36) : g.rect(bx, y, bw, 390); g.fill();
+  g.beginPath(); g.roundRect ? g.roundRect(bx, y, bw, data.segs ? 580 : 450, 36) : g.rect(bx, y, bw, data.segs ? 580 : 450); g.fill();
   rows.forEach(([k, v], i) => {
-    const ry = y + 105 + i * 105;
+    const ry = y + 90 + i * 95;
     g.textAlign = 'left'; g.fillStyle = 'rgba(14,26,51,.7)'; g.font = `500 38px ${FONT}`; g.fillText(k, bx + 50, ry);
     g.textAlign = 'right'; g.fillStyle = '#0E1A33'; g.font = `800 54px ${FONT}`; g.fillText(v, bx + bw - 50, ry);
   });
-  y += 470;
-  g.textAlign = 'center'; g.fillStyle = '#E8B65A'; g.font = `700 38px ${FONT}`;
-  y = wrap(g, data.line, W / 2, y, 880, 56);
+  g.fillStyle = 'rgba(14,26,51,.12)'; g.fillRect(bx + 50, y + 330, bw - 100, 2);
+  if (data.segs) drawSegs(g, data.segs, W / 2, y + 400, 68);
+  else { g.textAlign = 'center'; g.fillStyle = '#0E1A33'; g.font = `700 40px ${FONT}`; wrap(g, data.line, W / 2, y + 400, bw - 100, 56); }
+  g.textAlign = 'center';
   g.fillStyle = 'rgba(246,235,211,.55)'; g.font = `400 25px ${FONT}`;
   wrap(g, DISC, W / 2, H - 150, 940, 38);
   return new Promise(ok => cv.toBlob(ok, 'image/png'));
