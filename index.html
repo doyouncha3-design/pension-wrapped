@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:">
+<meta name="theme-color" content="#0E1A33">
+<link rel="icon" href="data:,">
+<title>나의 연금 Wrapped 2026</title>
+
+<!-- 계산 로직: DOM을 건드리지 않음. check.js가 이 블록만 떼어 검증한다. -->
+<script id="calc">
+// ===== 매년 여기 숫자만 바꾸면 됨 =====
+const CONFIG = {
+  year: 2026,            // 귀속 연도 (마감일 = 이 해 12월 31일, 한국 시간)
+  savingsLimit: 600,     // 연금저축 공제 한도 (만원)
+  totalLimit: 900,       // 연금저축 + IRP 합산 한도 (만원)
+  rateLow: 0.165,        // 총급여 기준 이하 공제율 (지방소득세 포함)
+  rateHigh: 0.132,       // 총급여 기준 초과 공제율
+  incomeLine: '5,500만원',
+  guaranteedLine: 70     // 원리금보장 비중 이 값 "이상"이면 보장형
+};
+
+const r1 = x => Math.round(x * 10) / 10;
+
+// 입력: { low: 총급여 기준 이하 여부, savings: 연금저축, irp: IRP } (만원)
+function calc({ low, savings, irp }) {
+  savings = Math.max(0, +savings || 0);
+  irp = Math.max(0, +irp || 0);
+  const rate = low ? CONFIG.rateLow : CONFIG.rateHigh;
+  const recognized = Math.min(Math.min(savings, CONFIG.savingsLimit) + irp, CONFIG.totalLimit);
+  const room = CONFIG.totalLimit - recognized;
+  return {
+    paid: savings + irp,
+    recognized,
+    room,
+    rate,
+    credit: r1(recognized * rate),   // 현재 예상 세액공제액
+    extraCredit: r1(room * rate),    // 더 넣으면 늘어나는 예상 세액공제액
+    maxed: room === 0,
+    savingsFull: savings >= CONFIG.savingsLimit, // true면 IRP에만 더 넣어야 공제됨
+    savingsOver: savings > CONFIG.savingsLimit,
+    pct: Math.round(recognized / CONFIG.totalLimit * 100)
+  };
+}
+
+// g: 원리금보장 비중(0~100) 또는 null(잘 모르겠어요), checks: 0=0번 1=1~2번 2=분기마다 3=매달 이상
+function typeOf(g, checks) {
+  if (g === null) return { key: 'bear', unknown: true };
+  const safe = g >= CONFIG.guaranteedLine, often = checks >= 2;
+  return { key: safe ? (often ? 'squirrel' : 'bear') : (often ? 'bee' : 'goose'), unknown: false };
+}
+
+// 한국 시간 기준 마감일까지 남은 날 (0 = D-DAY, 음수 = 마감 지남)
+function dday(nowMs) {
+  const k = new Date(nowMs + 9 * 36e5);
+  const today = Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate());
+  return Math.round((Date.UTC(CONFIG.year, 11, 31) - today) / 864e5);
+}
+</script>
+
+<style>
+:root{
+  --navy:#0E1A33; --gold:#E8B65A; --cream:#F6EBD3; --wine:#7A2E3B;
+  font-family:"Apple SD Gothic Neo","Noto Sans KR",system-ui,-apple-system,"Malgun Gothic",sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{background:#070D1C;color:var(--cream);display:flex;align-items:center;justify-content:center;
+  -webkit-font-smoothing:antialiased;word-break:keep-all;overflow-wrap:break-word;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer}
+
+.phone{position:relative;width:100%;height:100vh;height:100dvh;overflow:hidden;
+  background:var(--bg,#0E1A33);transition:background-color .6s}
+@media (min-width:600px){
+  .phone{width:auto;height:min(94vh,900px);aspect-ratio:9/19.5;border-radius:36px;
+    box-shadow:0 0 0 10px #18223d,0 30px 80px rgba(0,0,0,.6)}
+}
+#fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
+.screen{position:absolute;inset:0;z-index:2}
+#intro,.card{scrollbar-width:thin;scrollbar-color:rgba(246,235,211,.25) transparent}
+
+/* 음소거 */
+#mute{position:absolute;top:12px;right:10px;z-index:10;width:44px;height:44px;border-radius:50%;border:0;
+  background:rgba(14,26,51,.45);display:grid;place-items:center}
+#mute svg{width:22px;height:22px}
+#mute .off,#mute[aria-pressed="true"] .on{display:none}
+#mute[aria-pressed="true"] .off{display:block}
+.on-light{color:var(--navy)}
+.on-light #mute{background:rgba(255,255,255,.35)}
+
+/* ===== 입력 화면 ===== */
+#intro{overflow-y:auto;padding:64px 22px 28px}
+.kicker{font-size:15px;font-weight:700;color:var(--gold)}
+#intro h1{font-size:34px;line-height:1.2;font-weight:800;margin:6px 0 16px;letter-spacing:-.02em}
+.privacy{display:flex;gap:10px;align-items:center;font-size:14.5px;line-height:1.45;
+  background:rgba(232,182,90,.12);border:1px solid rgba(232,182,90,.4);padding:11px 13px;border-radius:12px}
+.privacy svg{flex:none;width:20px;height:20px}
+.q{margin-top:26px;border:0}
+.q legend,.q .label{display:block;font-size:17px;font-weight:700;margin-bottom:10px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.opt{position:relative}
+.opt input{position:absolute;opacity:0;inset:0}
+.opt span{display:block;padding:14px 6px;text-align:center;border-radius:12px;background:rgba(255,255,255,.06);
+  border:1.5px solid rgba(246,235,211,.22);font-size:16px;font-weight:600}
+.opt input:checked+span{background:var(--gold);color:var(--navy);border-color:var(--gold)}
+.opt input:focus-visible+span{outline:2px solid var(--cream);outline-offset:2px}
+.num{display:flex;align-items:baseline;gap:8px;border-bottom:2px solid rgba(246,235,211,.35);padding:2px}
+.num:focus-within{border-color:var(--gold)}
+.num input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--cream);font:inherit;font-size:40px;
+  font-weight:800;font-variant-numeric:tabular-nums}
+.num input::placeholder{color:rgba(246,235,211,.3)}
+.num span{font-size:18px;opacity:.8}
+.help{font-size:13.5px;opacity:.7;margin-top:7px;line-height:1.5}
+.range-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.range-row output{font-size:36px;font-weight:800;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:36px;accent-color:var(--gold)}
+input[type=range]:disabled,.range-row output.dim{opacity:.3}
+.chip span{padding:10px 14px}
+.err{color:#FFB4A8;font-size:15px;margin-top:18px;min-height:1px}
+.btns{display:grid;gap:10px;margin-top:22px}
+.btn{display:block;width:100%;padding:17px;border-radius:14px;border:0;background:var(--gold);color:var(--navy);
+  font-size:18px;font-weight:800}
+.btn.ghost{background:transparent;color:var(--cream);border:1.5px solid rgba(246,235,211,.45)}
+.btn:focus-visible,.link:focus-visible{outline:2px solid var(--cream);outline-offset:3px}
+.brand-slot{min-height:44px;margin-top:16px} /* 나중에 로고·회사명을 넣을 자리 */
+
+/* ===== 스토리 ===== */
+.progress{position:absolute;top:0;left:0;right:0;z-index:5;display:flex;gap:4px;padding:16px 64px 0 14px}
+.progress i{flex:1;height:3px;border-radius:2px;background:rgba(246,235,211,.25);overflow:hidden}
+.progress i b{display:block;height:100%;width:0;background:var(--cream);transition:width .4s}
+.progress i.done b{width:100%}
+.on-light .progress i{background:rgba(14,26,51,.2)}
+.on-light .progress i b{background:var(--navy)}
+#stage{position:absolute;inset:0;touch-action:pan-y;user-select:none;-webkit-user-select:none;outline:0}
+.card{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;opacity:0;visibility:hidden;transform:translateX(30px);
+  transition:opacity .45s,transform .45s,visibility 0s .45s}
+.card.past{transform:translateX(-30px)}
+.card.active{opacity:1;visibility:visible;transform:none;transition:opacity .45s,transform .45s}
+.inner{position:relative;overflow:hidden;min-height:100%;display:flex;flex-direction:column;padding:64px 26px 22px}
+.main{flex:1;display:flex;flex-direction:column;justify-content:center;gap:14px}
+.center{text-align:center;align-items:center}
+.eyebrow{font-size:16px;font-weight:700;color:var(--gold)}
+.big{display:block;width:100%;font-size:88px;font-weight:800;line-height:1.05;letter-spacing:-.03em;
+  white-space:nowrap;font-variant-numeric:tabular-nums}
+.big small{font-size:.36em;font-weight:700;margin-left:4px;letter-spacing:0}
+.gold{color:var(--gold)}
+h2{font-size:24px;line-height:1.42;font-weight:700;letter-spacing:-.01em}
+.sub{font-size:17px;line-height:1.6;opacity:.88}
+.hint{font-size:14px;opacity:.7;line-height:1.5}
+.fine{font-size:12px;line-height:1.6;opacity:.72;margin-top:18px}
+.note{font-size:14.5px;line-height:1.5;padding:9px 12px;border-radius:10px;background:rgba(246,235,211,.1);align-self:flex-start}
+.glow{position:absolute;left:-30%;right:-30%;bottom:-20%;height:75%;pointer-events:none;
+  background:radial-gradient(closest-side,rgba(232,182,90,.38),transparent)}
+
+/* 등장 연출 */
+.play .r{animation:up .7s cubic-bezier(.2,.7,.2,1) both;animation-delay:var(--d,0s)}
+@keyframes up{from{opacity:0;transform:translateY(18px)}}
+
+/* 3: 창문 */
+.windows{width:min(240px,80%);margin:6px 0}
+.windows .roof{fill:rgba(0,0,0,.25)} .windows .wall{fill:rgba(0,0,0,.22)}
+.win{fill:rgba(246,235,211,.1)}
+.play .win.lit{fill:var(--gold);transition:fill .4s;transition-delay:calc(var(--i)*.22s + .5s)}
+
+/* 4: 점 100개 */
+.dots{width:min(230px,72%);margin:4px 0}
+.dot{fill:rgba(246,235,211,.85)}
+.play .dot.g{fill:var(--gold);transition:fill .25s;transition-delay:calc(var(--i)*14ms + .3s)}
+.dots.unk .dot{fill:rgba(246,235,211,.3);animation:pulse 2.4s ease-in-out infinite;animation-delay:calc(var(--i)*25ms)}
+@keyframes pulse{50%{fill:rgba(246,235,211,.7)}}
+.legend{display:flex;gap:16px;font-size:14px;opacity:.9}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:0}
+
+/* 5: 유형 공개 */
+.char{position:relative;width:184px;height:184px;overflow:hidden;border-radius:50%;background:rgba(0,0,0,.18)}
+.char svg{width:100%;height:100%}
+.curtain i{position:absolute;top:0;bottom:0;width:51%;background:#6B2433;z-index:2}
+.curtain i:first-child{left:0} .curtain i:last-child{right:0}
+.play .curtain i{transition:transform 1s cubic-bezier(.6,0,.2,1) .35s}
+.play .curtain i:first-child{transform:translateX(-101%)}
+.play .curtain i:last-child{transform:translateX(101%)}
+.play .char svg{animation:bob 3.2s ease-in-out 1.4s infinite}
+@keyframes bob{50%{transform:translateY(-5px)}}
+.type{font-size:34px;font-weight:800}
+.tag{font-size:17px;font-weight:700;color:var(--gold)}
+.todo{width:100%;text-align:left;border:1px solid rgba(246,235,211,.3);border-radius:14px;padding:13px 15px}
+.todo b{display:block;font-size:13.5px;color:var(--gold);margin-bottom:4px}
+.todo p{font-size:16.5px;line-height:1.5}
+
+/* 6: 게이지 */
+.gauge{position:relative;width:min(300px,100%);align-self:center;margin:4px 0}
+.gauge svg{display:block;width:100%;overflow:visible}
+.gauge path{fill:none;stroke-width:16;stroke-linecap:round}
+.gauge .track{stroke:rgba(246,235,211,.15)}
+.gauge .arc{stroke:var(--gold);stroke-dasharray:100;stroke-dashoffset:100}
+.play .gauge .arc{stroke-dashoffset:var(--off);transition:stroke-dashoffset 1.4s cubic-bezier(.2,.7,.2,1) .2s}
+.gauge .big{position:absolute;left:0;right:0;bottom:-6px;text-align:center;font-size:64px}
+.gauge.ends{display:flex;justify-content:space-between;font-size:13px;opacity:.65;margin-top:8px}
+
+/* 7: 골드 카드 */
+.light .eyebrow{color:var(--wine)}
+.pill{align-self:flex-start;font-size:14px;font-weight:600;padding:7px 12px;border-radius:999px;background:rgba(14,26,51,.1)}
+.small{font-size:14px;line-height:1.5;opacity:.8}
+.alert{font-size:16px;font-weight:700;line-height:1.5;padding:11px 13px;border-radius:12px;background:var(--navy);color:var(--cream)}
+
+/* 8: 결과 */
+.poster{background:var(--cream);color:var(--navy);border-radius:20px;padding:18px 18px 16px}
+.poster .eyebrow{color:var(--wine);font-size:14px}
+.prow{display:flex;align-items:center;gap:12px;margin:10px 0 12px}
+.pchar{flex:none;width:84px;height:84px;border-radius:50%;background:var(--navy)}
+.pchar svg{width:100%;height:100%}
+.ptype{font-size:26px;font-weight:800;line-height:1.2}
+.ptag{font-size:14px;font-weight:700;color:var(--wine);margin-top:2px}
+.stats div{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:8px 0;border-top:1px solid rgba(14,26,51,.12)}
+.stats dt{font-size:14.5px;opacity:.75}
+.stats dd{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pline{font-size:14.5px;line-height:1.5;font-weight:600;margin-top:8px;padding-top:10px;border-top:1px solid rgba(14,26,51,.12)}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.actions .btn{padding:15px 8px;font-size:16.5px}
+.actions .btn:only-child{grid-column:1/-1}
+.link{background:none;border:0;font-size:15px;text-decoration:underline;opacity:.8;padding:6px;align-self:center}
+
+@media (max-height:640px){.big{font-size:72px} h2{font-size:21px} .char{width:150px;height:150px} .inner{padding-top:58px}}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<div class="phone" id="app">
+  <canvas id="fx" aria-hidden="true"></canvas>
+
+  <button id="mute" type="button" aria-pressed="false" aria-label="음소거">
+    <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+    <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>
+  </button>
+
+  <!-- ===== 입력 화면 ===== -->
+  <section id="intro" class="screen">
+    <p class="kicker">연말결산</p>
+    <h1>나의 연금<br>Wrapped 2026</h1>
+    <p class="privacy">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#E8B65A" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+      입력한 숫자는 이 기기 밖으로 나가지 않습니다
+    </p>
+
+    <form id="form" novalidate>
+      <fieldset class="q">
+        <legend>1. 올해 총급여</legend>
+        <div class="seg">
+          <label class="opt"><input type="radio" name="income" value="low"><span>5,500만원 이하</span></label>
+          <label class="opt"><input type="radio" name="income" value="high"><span>5,500만원 초과</span></label>
+        </div>
+      </fieldset>
+
+      <div class="q">
+        <label class="label" for="savings">2. 올해 연금저축 납입액</label>
+        <div class="num"><input id="savings" name="savings" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="0" autocomplete="off"><span>만원</span></div>
+        <p class="help">금융회사 앱 → 연금저축 계좌 → 납입 내역에서 올해 1월부터 넣은 합계를 확인할 수 있어요. 모르면 비워 두세요(0으로 계산).</p>
+      </div>
+
+      <div class="q">
+        <label class="label" for="irp">3. 올해 IRP 본인 추가 납입액</label>
+        <div class="num"><input id="irp" name="irp" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="0" autocomplete="off"><span>만원</span></div>
+        <p class="help">금융회사 앱 → IRP 계좌 → 납입 내역에서 확인할 수 있어요. 회사가 넣어 준 돈(퇴직금·회사 부담금)은 빼고, 내가 직접 넣은 돈만 적어 주세요.</p>
+      </div>
+
+      <fieldset class="q">
+        <legend>4. 내 연금 중 원리금보장 상품 비중</legend>
+        <div class="range-row">
+          <output id="gOut" for="g">50%</output>
+          <label class="opt chip"><input type="checkbox" name="unknown" id="unknown"><span>잘 모르겠어요</span></label>
+        </div>
+        <input type="range" id="g" name="g" min="0" max="100" step="1" value="50" aria-label="원리금보장 상품 비중(%)">
+        <p class="help">예금·보험처럼 원금과 약속된 이자를 지켜 주는 상품의 비중이에요.</p>
+      </fieldset>
+
+      <fieldset class="q">
+        <legend>5. 올해 연금 계좌를 열어본 횟수</legend>
+        <div class="seg">
+          <label class="opt"><input type="radio" name="checks" value="0"><span>0번</span></label>
+          <label class="opt"><input type="radio" name="checks" value="1"><span>1~2번</span></label>
+          <label class="opt"><input type="radio" name="checks" value="2"><span>분기마다</span></label>
+          <label class="opt"><input type="radio" name="checks" value="3"><span>매달 이상</span></label>
+        </div>
+      </fieldset>
+
+      <p class="err" id="err" role="alert"></p>
+      <div class="btns">
+        <button class="btn" type="submit">시작하기</button>
+        <button class="btn ghost" type="button" id="sample">예시로 보기</button>
+      </div>
+    </form>
+    <div class="brand-slot"><!-- 브랜드 로고·회사명 영역 --></div>
+  </section>
+
+  <!-- ===== 스토리 ===== -->
+  <section id="story" class="screen" hidden>
+    <div class="progress" id="progress" aria-hidden="true"></div>
+    <div id="stage" tabindex="-1" aria-roledescription="스토리" aria-label="나의 연금 Wrapped 카드"></div>
+  </section>
+</div>
+
+<script>
+(() => {
+const $ = s => document.querySelector(s);
+const app = $('#app'), stage = $('#stage');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const Y = CONFIG.year;
+const n = x => Math.round(x).toLocaleString('ko-KR');
+const f1 = x => (Math.round(x * 10) / 10).toLocaleString('ko-KR', { maximumFractionDigits: 1 });
+const DISC = '예상 금액은 입력값 기준 단순 계산이며, 근로소득만 있는 경우 기준입니다. 실제 금액은 개인의 소득·세액에 따라 달라질 수 있습니다. 중도 해지 시 불이익이 있을 수 있습니다. 입금 마감 시각은 금융회사마다 다릅니다.';
+const CHECKS = ['0번', '1~2번', '분기마다', '매달 이상'];
+const LIT = [[], [5, 11], [2, 5, 8, 11], [0,1,2,3,4,5,6,7,8,9,10,11]];
+const CHECK_MSG = [
+  '연말은 처음 열어보기 딱 좋은 때예요.',
+  '바쁜 한 해에도 잊지 않고 챙겨 봤어요.',
+  '계절마다 안부를 물어본 한 해였어요.',
+  '매달 들여다본 성실한 한 해였어요.'
+];
+
+const TYPES = {
+  bear: { name: '겨울잠 곰형', desc: '든든하게 지켜두고 푹 쉬어 간 한 해. 흔들림 없는 편안함이 당신의 강점이에요.', todo: '분기에 한 번, 계좌 열어보는 날을 달력에 적어두기' },
+  squirrel: { name: '꼼꼼한 다람쥐형', desc: '차곡차곡 모으고 자주 살피는 살림꾼. 작은 변화도 놓치지 않아요.', todo: '보장 상품의 만기일과 금리를 한 장에 정리해 보기' },
+  goose: { name: '멀리 나는 기러기형', desc: '멀리 보고 긴 호흡으로 날아가는 여행자. 큰 흐름을 믿는 여유가 있어요.', todo: '1년에 두 번, 처음 정한 비중과 지금 비중을 비교해 보기' },
+  bee: { name: '부지런한 꿀벌형', desc: '부지런히 오가며 꿀을 모으는 탐험가. 관심이 곧 힘이에요.', todo: '납입일을 매달 같은 날로 정해 자동이체 걸어두기' }
+};
+const UNKNOWN = { tag: '먼저 내 계좌부터 열어보기', desc: '모르는 게 당연해요. 확인 한 번이면 시작이에요.', todo: '앱에서 내 연금이 어떤 상품에 들어 있는지 확인하기' };
+
+const SVG = b => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" aria-hidden="true">${b}</svg>`;
+const SHADOW = '<ellipse cx="100" cy="186" rx="60" ry="8" fill="#000" opacity=".22"/>';
+const CHAR = {
+  bear: SVG(SHADOW + `<ellipse cx="100" cy="140" rx="60" ry="46" fill="#8B5E3C"/><ellipse cx="100" cy="150" rx="36" ry="28" fill="#B98A5E"/><ellipse cx="64" cy="178" rx="18" ry="9" fill="#7A5133"/><ellipse cx="136" cy="178" rx="18" ry="9" fill="#7A5133"/><circle cx="62" cy="44" r="16" fill="#8B5E3C"/><circle cx="138" cy="44" r="16" fill="#8B5E3C"/><circle cx="62" cy="44" r="8" fill="#C99A6B"/><circle cx="138" cy="44" r="8" fill="#C99A6B"/><circle cx="100" cy="76" r="44" fill="#8B5E3C"/><ellipse cx="100" cy="92" rx="20" ry="15" fill="#E9D2B0"/><ellipse cx="100" cy="85" rx="7" ry="5" fill="#2A1A10"/><path d="M76 72q8 6 16 0M108 72q8 6 16 0" stroke="#2A1A10" stroke-width="3.5" fill="none" stroke-linecap="round"/><ellipse cx="72" cy="90" rx="7" ry="4" fill="#D9776A" opacity=".45"/><ellipse cx="128" cy="90" rx="7" ry="4" fill="#D9776A" opacity=".45"/><path d="M58 112q42 22 84 0l2 14q-44 22-88 0z" fill="#E8B65A"/><path d="M124 126l14-2 6 34-14 3z" fill="#D9A04A"/><path d="M150 26h12l-12 12h12M170 10h8l-8 8h8" stroke="#F6EBD3" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`),
+  squirrel: SVG(SHADOW + `<path d="M118 176C186 172 200 96 164 58C146 40 118 50 128 74C140 100 150 136 110 160Z" fill="#B8642F"/><path d="M132 150C168 136 176 96 158 72" stroke="#E0A46A" stroke-width="8" fill="none" stroke-linecap="round" opacity=".6"/><ellipse cx="90" cy="138" rx="42" ry="46" fill="#C9773B"/><ellipse cx="88" cy="148" rx="26" ry="32" fill="#F1D9B5"/><path d="M60 54l6-30 18 22zM104 46l16-26 4 30z" fill="#C9773B"/><circle cx="90" cy="74" r="34" fill="#C9773B"/><ellipse cx="90" cy="88" rx="20" ry="13" fill="#F1D9B5"/><circle cx="76" cy="70" r="5" fill="#1E120A"/><circle cx="104" cy="70" r="5" fill="#1E120A"/><circle cx="77.5" cy="68.5" r="1.6" fill="#fff"/><circle cx="105.5" cy="68.5" r="1.6" fill="#fff"/><ellipse cx="90" cy="82" rx="4" ry="3" fill="#3A2214"/><path d="M62 104q28 16 56 0l2 12q-30 16-60 0z" fill="#7A2E3B"/><path d="M68 112l-10 0-6 30 12 2z" fill="#6A2632"/><ellipse cx="90" cy="136" rx="13" ry="15" fill="#8B5E3C"/><path d="M75 130q15-14 30 0q-15 6-30 0z" fill="#5C3A20"/><ellipse cx="76" cy="140" rx="8" ry="6" fill="#C9773B"/><ellipse cx="104" cy="140" rx="8" ry="6" fill="#C9773B"/>`),
+  goose: SVG(SHADOW + `<path d="M84 160v22M108 160v22M76 184h14M100 184h14" stroke="#E8B65A" stroke-width="4" stroke-linecap="round"/><path d="M30 118C34 92 78 88 120 98C150 106 160 132 140 152C120 168 70 168 48 152C36 144 28 132 30 118Z" fill="#7D8594"/><path d="M50 150C76 164 118 164 138 150C126 138 80 138 50 150Z" fill="#C9CED6"/><path d="M44 114C80 100 118 108 130 128C104 138 70 136 44 114Z" fill="#5D6573"/><path d="M32 118l-20-8 6 18z" fill="#5D6573"/><path d="M116 100C114 74 120 54 132 42L148 48C138 60 136 80 140 106Z" fill="#2E3440"/><circle cx="141" cy="40" r="16" fill="#2E3440"/><path d="M134 47q8 8 16 2" stroke="#F6EBD3" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M155 36l20 6-20 6z" fill="#E8B65A"/><circle cx="145" cy="35" r="2.8" fill="#F6EBD3"/><path d="M114 74q14 8 28-2l2 11q-15 9-30 2z" fill="#E8B65A"/><path d="M116 80q-24 2-34-10l5-6q12 10 29 7z" fill="#D9A04A"/>`),
+  bee: SVG(SHADOW + `<ellipse cx="66" cy="84" rx="24" ry="34" transform="rotate(-30 66 84)" fill="#F6EBD3" opacity=".75"/><ellipse cx="134" cy="84" rx="24" ry="34" transform="rotate(30 134 84)" fill="#F6EBD3" opacity=".75"/><path d="M100 182l-8-12h16z" fill="#1A2238"/><ellipse cx="100" cy="128" rx="46" ry="44" fill="#E8B65A"/><rect x="56" y="118" width="88" height="12" rx="6" fill="#1A2238"/><rect x="63" y="142" width="74" height="12" rx="6" fill="#1A2238"/><path d="M88 50Q80 26 70 22M112 50Q120 26 130 22" stroke="#1A2238" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="70" cy="22" r="5" fill="#1A2238"/><circle cx="130" cy="22" r="5" fill="#1A2238"/><circle cx="100" cy="72" r="28" fill="#F3CF7A"/><circle cx="90" cy="70" r="4.5" fill="#1A2238"/><circle cx="110" cy="70" r="4.5" fill="#1A2238"/><path d="M92 82q8 7 16 0" stroke="#1A2238" stroke-width="3" fill="none" stroke-linecap="round"/><ellipse cx="82" cy="80" rx="5" ry="3" fill="#D9776A" opacity=".5"/><ellipse cx="118" cy="80" rx="5" ry="3" fill="#D9776A" opacity=".5"/><path d="M74 96q26 12 52 0l2 10q-28 12-56 0z" fill="#7A2E3B"/>`)
+};
+
+/* ===== 배경 입자 (Canvas) ===== */
+const fx = (() => {
+  const cv = $('#fx'), g = cv.getContext('2d');
+  let W = 0, H = 0, ps = [], mode, started = false;
+  const MODES = {
+    stars:    { n: 80, c: ['246,235,211'], v: [0, 0], r: [.6, 1.8], tw: 1 },
+    snow:     { n: 60, c: ['246,235,211'], v: [.25, .8], r: [1, 2.6] },
+    rise:     { n: 45, c: ['232,182,90'], v: [-.5, -.15], r: [1, 2.4] },
+    dust:     { n: 35, c: ['14,26,51'], v: [-.35, -.1], r: [1, 2.2] },
+    confetti: { n: 80, c: ['14,26,51', '246,235,211', '122,46,59'], v: [.8, 1.8], r: [2, 4], sq: 1 }
+  };
+  const rnd = ([a, b]) => a + Math.random() * (b - a);
+  const spawn = (m, edge) => ({ x: Math.random() * W, y: edge ? (m.v[0] > 0 ? -8 : H + 8) : Math.random() * H,
+    vy: rnd(m.v), r: rnd(m.r), c: m.c[Math.random() * m.c.length | 0], p: Math.random() * 6.28, a: .3 + Math.random() * .6 });
+  function size() {
+    const b = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+    W = b.width; H = b.height; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0);
+    if (mode) set(mode.name);
+  }
+  function draw(t) {
+    g.clearRect(0, 0, W, H);
+    for (const p of ps) {
+      if (!reduce) {
+        p.y += p.vy; p.x += Math.sin(t / 1100 + p.p) * .25;
+        if (p.y > H + 10 || p.y < -10) Object.assign(p, spawn(mode, 1));
+      }
+      const a = mode.tw && !reduce ? p.a * (.55 + .45 * Math.sin(t / 650 + p.p)) : p.a;
+      g.fillStyle = `rgba(${p.c},${a})`;
+      if (mode.sq) g.fillRect(p.x, p.y, p.r * 1.6, p.r);
+      else { g.beginPath(); g.arc(p.x, p.y, p.r, 0, 6.283); g.fill(); }
+    }
+  }
+  const loop = t => { draw(t); requestAnimationFrame(loop); };
+  function set(name) {
+    mode = Object.assign({ name }, MODES[name]);
+    ps = Array.from({ length: mode.n }, () => spawn(mode));
+    if (reduce) draw(0);
+    else if (!started) { started = true; requestAnimationFrame(loop); }
+  }
+  return { set, size };
+})();
+
+/* ===== 음악 (Web Audio 합성, 음원 파일 없음) ===== */
+const Music = (() => {
+  let ctx, out, bus, next = 0, bar = 0, muted = false;
+  const BAR = 4, VOL = .5, mtof = m => 440 * 2 ** ((m - 69) / 12);
+  const CHORDS = [[48, 52, 55, 59], [45, 48, 52, 55], [41, 45, 48, 52], [43, 47, 50, 55]]; // Cmaj7 Am7 Fmaj7 G
+  const ARP = [0, 1, 2, 3, 2, 1, 3, 2];
+  function tone(type, f, t, a, peak, hold, rel) {
+    const o = ctx.createOscillator(), gn = ctx.createGain();
+    o.type = type; o.frequency.value = f;
+    gn.gain.setValueAtTime(0, t);
+    gn.gain.linearRampToValueAtTime(peak, t + a);
+    gn.gain.setValueAtTime(peak, t + a + hold);
+    gn.gain.exponentialRampToValueAtTime(.0001, t + a + hold + rel);
+    o.connect(gn).connect(bus); o.start(t); o.stop(t + a + hold + rel + .05);
+  }
+  function playBar(t) {
+    const c = CHORDS[bar % 4];
+    for (const m of c) { tone('triangle', mtof(m), t, 1.5, .035, 1.6, 2.2); tone('sine', mtof(m + 12) * 1.003, t, 1.8, .012, 1.2, 2.2); }
+    ARP.forEach((k, i) => {
+      if (i === 7 && bar % 2) return;
+      const f = mtof(c[k] + 24), s = t + i * .5;
+      tone('sine', f, s, .01, .05, 0, 1.6); tone('sine', f * 2.01, s, .01, .012, 0, .7);
+    });
+    bar++;
+  }
+  function sched() { while (next < ctx.currentTime + 1.2) { playBar(next); next += BAR; } }
+  function start() {
+    if (ctx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try { ctx = new AC(); } catch (e) { return; }
+    out = ctx.createGain(); out.gain.value = 0;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400;
+    out.connect(lp).connect(ctx.destination);
+    const verb = ctx.createConvolver(), len = ctx.sampleRate * 2.8 | 0, buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3; }
+    verb.buffer = buf;
+    const wet = ctx.createGain(); wet.gain.value = .4;
+    bus = ctx.createGain(); bus.connect(out); bus.connect(verb).connect(wet).connect(out);
+    ctx.resume();
+    if (!muted) out.gain.setTargetAtTime(VOL, ctx.currentTime, .8);
+    next = ctx.currentTime + .1; sched(); setInterval(sched, 250);
+    document.addEventListener('visibilitychange', () => document.hidden ? ctx.suspend() : ctx.resume());
+  }
+  function setMuted(m) { muted = m; if (ctx) out.gain.setTargetAtTime(m ? 0 : VOL, ctx.currentTime, .12); }
+  return { start, setMuted };
+})();
+
+const muteBtn = $('#mute');
+muteBtn.addEventListener('click', () => {
+  const m = muteBtn.getAttribute('aria-pressed') !== 'true';
+  muteBtn.setAttribute('aria-pressed', m);
+  muteBtn.setAttribute('aria-label', m ? '소리 켜기' : '음소거');
+  Music.setMuted(m);
+});
+
+/* ===== 입력 ===== */
+const form = $('#form'), gIn = $('#g'), gOut = $('#gOut'), unk = $('#unknown'), err = $('#err');
+const num = v => parseInt(String(v).replace(/\D/g, ''), 10) || 0;
+for (const el of [form.savings, form.irp]) el.addEventListener('input', () => { el.value = el.value.replace(/\D/g, ''); });
+gIn.addEventListener('input', () => { gOut.textContent = gIn.value + '%'; });
+unk.addEventListener('change', () => { gIn.disabled = unk.checked; gOut.classList.toggle('dim', unk.checked); });
+
+function read() {
+  const inc = form.income.value, chk = form.checks.value;
+  if (!inc || chk === '') {
+    err.textContent = !inc ? '1번 총급여 구간을 골라 주세요.' : '5번 계좌를 열어본 횟수를 골라 주세요.';
+    (!inc ? form.income[0] : form.checks[0]).focus();
+    return null;
+  }
+  err.textContent = '';
+  return { low: inc === 'low', savings: num(form.savings.value), irp: num(form.irp.value),
+    g: unk.checked ? null : +gIn.value, checks: +chk };
+}
+
+form.addEventListener('submit', e => { e.preventDefault(); begin(); });
+$('#sample').addEventListener('click', () => {
+  form.income[0].checked = true; form.savings.value = 400; form.irp.value = 200;
+  unk.checked = false; gIn.disabled = false; gOut.classList.remove('dim'); gIn.value = 80; gOut.textContent = '80%';
+  form.checks[1].checked = true;
+  begin();
+});
+
+/* ===== 카드 만들기 ===== */
+let cards = [], cur = 0, data;
+
+function render(d) {
+  const r = calc(d), t = typeOf(d.g, d.checks), T = TYPES[t.key], left = dday(Date.now()), past = left < 0;
+  const rate = (r.rate * 100).toFixed(1) + '%';
+  const target = r.savingsFull ? 'IRP에' : '연금저축·IRP에';
+  const desc = t.unknown ? UNKNOWN.desc : T.desc, todo = t.unknown ? UNKNOWN.todo : T.todo;
+  const tagHtml = cls => t.unknown ? `<p class="${cls}">${UNKNOWN.tag}</p>` : '';
+  const D = (i, s) => `style="--d:${s}s"`;
+  data = { r, t, T, left, past, target, d };
+
+  const wins = Array.from({ length: 12 }, (_, i) => {
+    const k = LIT[d.checks].indexOf(i);
+    return `<rect class="win${k >= 0 ? ' lit' : ''}" style="--i:${k}" x="${22 + i % 4 * 46}" y="${50 + (i / 4 | 0) * 40}" width="34" height="28" rx="4"/>`;
+  }).join('');
+  const dots = Array.from({ length: 100 }, (_, i) =>
+    `<circle class="dot${t.unknown || i >= d.g ? '' : ' g'}" style="--i:${i}" cx="${10 + i % 10 * 20}" cy="${190 - (i / 10 | 0) * 20}" r="7"/>`).join('');
+
+  const notes = [];
+  if (r.savingsOver) notes.push(`연금저축은 ${CONFIG.savingsLimit}만원까지만 공제돼요.`);
+  if (Math.min(d.savings, CONFIG.savingsLimit) + d.irp > CONFIG.totalLimit) notes.push(`연금저축과 IRP를 합쳐 ${CONFIG.totalLimit}만원까지만 공제돼요.`);
+
+  let c7;
+  if (past) c7 = `
+    <p class="eyebrow r">${Y}년 납입은 마감됐어요</p>
+    <div class="big r" ${D(0, .15)}>${Y + 1}</div>
+    <h2 class="r" ${D(0, .3)}>${Y + 1}년에는 1월부터<br>나눠 넣어보세요</h2>
+    <p class="sub r" ${D(0, .45)}>매달 조금씩 나누면 연말에 한꺼번에 마련하지 않아도 돼요. ${Y}년 예상 세액공제액은 약 ${f1(r.credit)}만원이에요.</p>`;
+  else if (r.maxed) c7 = `
+    <p class="eyebrow r">축하해요</p>
+    <div class="big r" ${D(0, .15)}>${n(CONFIG.totalLimit)}<small>만원</small></div>
+    <h2 class="r" ${D(0, .3)}>올해 세액공제 한도를<br>꽉 채웠어요</h2>
+    <p class="sub r" ${D(0, .45)}>예상 세액공제액 약 ${f1(r.credit)}만원<br><span class="small">공제율 ${rate} 기준</span></p>`;
+  else c7 = `
+    <p class="eyebrow r">12월 31일까지 남은 날</p>
+    <div class="big r" ${D(0, .15)}>${left === 0 ? 'D-DAY' : 'D-' + left}</div>
+    <h2 class="r" ${D(0, .3)}>${target}<br>${n(r.room)}만원 더 넣으면<br>세금을 약 ${f1(r.extraCredit)}만원<br>줄일 수 있어요 <span class="small">(예상)</span></h2>
+    ${r.savingsFull ? '' : `<p class="small r" ${D(0, .4)}>연금저축은 ${CONFIG.savingsLimit}만원까지만 공제 대상이에요.</p>`}
+    <p class="pill r" ${D(0, .5)}>공제율 ${rate} 기준 · 지금 공제 대상 ${n(r.recognized)}만원</p>
+    ${left === 0 ? `<p class="alert r" ${D(0, .6)}>오늘이 마지막 날이에요. 금융회사별 입금 마감 시간을 확인하세요.</p>` : ''}`;
+
+  const line = past ? `${Y + 1}년에는 1월부터 나눠 넣어보세요.`
+    : r.maxed ? '올해 세액공제 한도를 꽉 채웠어요.'
+    : `12월 31일까지 ${target} ${n(r.room)}만원 더 넣으면 세금을 약 ${f1(r.extraCredit)}만원 더 줄일 수 있어요(예상).`;
+  data.line = line;
+
+  const C = [
+    { bg: '#0E1A33', fx: 'stars', html: `
+      <div class="main">
+        <p class="eyebrow r">나의 연금 Wrapped</p>
+        <div class="big gold r" ${D(0, .15)}>${Y}</div>
+        <h2 class="r" ${D(0, .35)}>${Y}년, 당신의 연금은<br>어떤 한 해를 보냈을까요?</h2>
+      </div>
+      <p class="hint r" ${D(0, .8)}>화면 오른쪽을 누르면 다음, 왼쪽을 누르면 이전 카드로 넘어가요.</p>` },
+    { bg: '#132550', fx: 'rise', html: `
+      <div class="glow"></div>
+      <div class="main">
+        <p class="eyebrow r">${Y}년, 내 연금에 넣은 돈</p>
+        <div class="big r" ${D(0, .1)}><span data-to="${r.paid}">${n(r.paid)}</span><small>만원</small></div>
+        <p class="sub r" ${D(0, .3)}>${r.paid ? `연금저축 ${n(d.savings)}만원 + IRP ${n(d.irp)}만원` : '올해는 잠시 쉬어 간 한 해였어요.<br>연금은 언제든 다시 시작할 수 있어요.'}</p>
+      </div>` },
+    { bg: '#0F3A42', fx: 'snow', html: `
+      <div class="main">
+        <p class="eyebrow r">${Y}년, 연금 계좌를 열어본 날</p>
+        <div class="big r" ${D(0, .1)}>${CHECKS[d.checks]}</div>
+        <svg class="windows r" ${D(0, .2)} viewBox="0 0 220 180" aria-hidden="true"><path class="roof" d="M10 42L110 8L210 42Z"/><rect class="wall" x="10" y="42" width="200" height="134" rx="6"/>${wins}</svg>
+        <p class="sub r" ${D(0, .3)}>${CHECK_MSG[d.checks]}<br><span class="hint">창문 하나가 한 달이에요.</span></p>
+      </div>` },
+    { bg: '#183A2D', fx: 'snow', html: `
+      <div class="main">
+        <p class="eyebrow r">내 연금 중 원리금보장 상품 비중</p>
+        <div class="big r" ${D(0, .1)}>${t.unknown ? '?' : `<span data-to="${d.g}">${d.g}</span><small>%</small>`}</div>
+        <svg class="dots r${t.unknown ? ' unk' : ''}" ${D(0, .2)} viewBox="0 0 200 200" aria-hidden="true">${dots}</svg>
+        ${t.unknown ? '' : `<p class="legend r" ${D(0, .3)}><span><i style="background:var(--gold)"></i>원리금보장</span><span><i style="background:var(--cream)"></i>그 외(투자형 등)</span></p>`}
+        <p class="sub r" ${D(0, .35)}>${t.unknown ? '아직 몰라도 괜찮아요.<br>계좌 앱에서 상품 구성을 확인할 수 있어요.'
+          : d.g >= CONFIG.guaranteedLine ? '지키는 힘을 중요하게 생각한 구성이에요.' : '키우는 쪽에도 자리를 내어 준 구성이에요.'}</p>
+      </div>` },
+    { bg: '#4A1D2A', fx: 'rise', html: `
+      <div class="main center">
+        <p class="eyebrow r">${Y} 나의 연금 유형은</p>
+        <div class="char r"><div class="curtain"><i></i><i></i></div>${CHAR[t.key]}</div>
+        <h2 class="type r" ${D(0, 1.1)}>${T.name}</h2>
+        ${t.unknown ? `<p class="tag r" ${D(0, 1.2)}>${UNKNOWN.tag}</p>` : ''}
+        <p class="sub r" ${D(0, 1.3)}>${desc}</p>
+        <div class="todo r" ${D(0, 1.5)}><b>새해에 해볼 것 한 가지</b><p>${todo}</p></div>
+      </div>` },
+    { bg: '#111D3C', fx: 'stars', html: `
+      <div class="main">
+        <p class="eyebrow r">세액공제 한도, 얼마나 채웠을까요</p>
+        <div class="gauge r" ${D(0, .1)}>
+          <svg viewBox="0 0 200 108" aria-hidden="true"><path class="track" d="M14 100A86 86 0 0 1 186 100"/>${r.pct ? `<path class="arc" pathLength="100" style="--off:${100 - r.pct}" d="M14 100A86 86 0 0 1 186 100"/>` : ''}</svg>
+          <div class="big"><span data-to="${r.pct}">${r.pct}</span><small>%</small></div>
+        </div>
+        <div class="gauge ends r" ${D(0, .15)}><span>0</span><span>${n(CONFIG.totalLimit)}만원</span></div>
+        <h2 class="r" ${D(0, .3)}>한도 ${n(CONFIG.totalLimit)}만원 중<br>${n(r.recognized)}만원을 채웠어요</h2>
+        ${notes.length ? `<p class="note r" ${D(0, .4)}>${notes.join('<br>')}</p>` : ''}
+        <p class="sub r" ${D(0, .5)}>총급여 ${CONFIG.incomeLine} ${d.low ? '이하' : '초과'} · 공제율 ${rate}</p>
+      </div>` },
+    { bg: '#E8B65A', fx: r.maxed && !past ? 'confetti' : 'dust', light: 1, html: `
+      <div class="main">${c7}</div>
+      <p class="fine">${DISC}</p>` },
+    { bg: '#0E1A33', fx: 'snow', html: `
+      <div class="main">
+        <div class="poster r">
+          <p class="eyebrow">나의 연금 Wrapped ${Y}</p>
+          <div class="prow"><div class="pchar">${CHAR[t.key]}</div><div><p class="ptype">${T.name}</p>${tagHtml('ptag')}</div></div>
+          <dl class="stats">
+            <div><dt>올해 넣은 돈</dt><dd>${n(r.paid)}만원</dd></div>
+            <div><dt>공제 한도 채움</dt><dd>${r.pct}%</dd></div>
+            <div><dt>예상 세액공제액</dt><dd>약 ${f1(r.credit)}만원</dd></div>
+          </dl>
+          <p class="pline">${line}</p>
+        </div>
+        <div class="actions r" ${D(0, .2)}>
+          <button class="btn" type="button" id="save">이미지로 저장</button>
+          <button class="btn ghost" type="button" id="share" hidden>공유하기</button>
+        </div>
+        <button class="link" type="button" id="again">처음부터 다시 하기</button>
+      </div>
+      <p class="fine">${DISC}</p>
+      <div class="brand-slot"><!-- 브랜드 로고·회사명 영역 --></div>` }
+  ];
+
+  stage.innerHTML = C.map((c, i) =>
+    `<article class="card${c.light ? ' light' : ''}" data-bg="${c.bg}" data-fx="${c.fx}" data-light="${c.light || ''}" role="group" aria-roledescription="카드" aria-label="${C.length}장 중 ${i + 1}번째"><div class="inner">${c.html}</div></article>`).join('');
+  cards = [...stage.children];
+  $('#progress').innerHTML = cards.map(() => '<i><b></b></i>').join('');
+
+  $('#save').addEventListener('click', savePNG);
+  const sh = $('#share');
+  if (navigator.share) { sh.hidden = false; sh.addEventListener('click', share); }
+  $('#again').addEventListener('click', () => {
+    $('#story').hidden = true; $('#intro').hidden = false;
+    app.style.setProperty('--bg', '#0E1A33'); app.classList.remove('on-light'); fx.set('snow');
+  });
+}
+
+/* ===== 넘기기 ===== */
+function fit(el) {
+  el.style.fontSize = '';
+  let s = parseFloat(getComputedStyle(el).fontSize);
+  while (el.scrollWidth > el.clientWidth + 1 && s > 28) { s -= 4; el.style.fontSize = s + 'px'; }
+}
+function countUp(el) {
+  const to = +el.dataset.to;
+  if (reduce || !to) { el.textContent = n(to); return; }
+  const t0 = performance.now(), D = 1300;
+  const step = t => {
+    const k = Math.min(1, (t - t0) / D);
+    el.textContent = n(to * (1 - (1 - k) ** 3));
+    if (k < 1 && el.closest('.card.active')) requestAnimationFrame(step); else el.textContent = n(to);
+  };
+  requestAnimationFrame(step);
+}
+function go(i) {
+  if (i < 0 || i >= cards.length) return;
+  cur = i;
+  cards.forEach((c, j) => {
+    c.classList.toggle('active', j === i); c.classList.toggle('past', j < i); c.classList.remove('play');
+    c.setAttribute('aria-hidden', j !== i);
+  });
+  [...$('#progress').children].forEach((p, j) => p.classList.toggle('done', j <= i));
+  const c = cards[i];
+  app.style.setProperty('--bg', c.dataset.bg);
+  app.classList.toggle('on-light', !!c.dataset.light);
+  c.scrollTop = 0;
+  c.querySelectorAll('[data-to]').forEach(el => { el.textContent = n(+el.dataset.to); });
+  c.querySelectorAll('.big').forEach(fit);
+  void c.offsetWidth;
+  c.classList.add('play');
+  c.querySelectorAll('[data-to]').forEach(countUp);
+  fx.set(c.dataset.fx);
+}
+
+let sx = 0, sy = 0;
+stage.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; });
+stage.addEventListener('pointerup', e => {
+  if (e.target.closest('button,a,input')) return;
+  const dx = e.clientX - sx, dy = e.clientY - sy;
+  if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) return go(cur + (dx < 0 ? 1 : -1));
+  if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
+    const b = stage.getBoundingClientRect();
+    go(cur + (e.clientX - b.left < b.width / 3 ? -1 : 1));
+  }
+});
+document.addEventListener('keydown', e => {
+  if ($('#story').hidden) return;
+  if (e.key === 'ArrowRight') go(cur + 1);
+  else if (e.key === 'ArrowLeft') go(cur - 1);
+});
+addEventListener('resize', () => { fx.size(); if (!$('#story').hidden) cards[cur].querySelectorAll('.big').forEach(fit); });
+
+function begin() {
+  const d = read();
+  if (!d) return;
+  Music.start();
+  render(d);
+  $('#intro').hidden = true; $('#story').hidden = false;
+  go(0);
+  stage.focus({ preventScroll: true });
+}
+
+/* ===== 결과 이미지 (Canvas로 직접 그림) ===== */
+const FONT = '"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif';
+function wrap(g, text, x, y, maxW, lh) {
+  let line = '';
+  for (const w of text.split(' ')) {
+    const test = line ? line + ' ' + w : w;
+    if (g.measureText(test).width > maxW && line) { g.fillText(line, x, y); line = w; y += lh; }
+    else line = test;
+  }
+  if (line) g.fillText(line, x, y);
+  return y + lh;
+}
+const loadImg = src => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = src; });
+async function poster() {
+  const { r, t, T } = data, W = 1080, H = 1920;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#0E1A33'); bg.addColorStop(1, '#1B2B52');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  let seed = 7; const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let i = 0; i < 140; i++) { g.fillStyle = `rgba(246,235,211,${.15 + rand() * .5})`; g.beginPath(); g.arc(rand() * W, rand() * H, .8 + rand() * 2.4, 0, 6.283); g.fill(); }
+  g.textAlign = 'center';
+  g.fillStyle = '#E8B65A'; g.font = `700 44px ${FONT}`; g.fillText(`나의 연금 Wrapped ${Y}`, W / 2, 160);
+  g.fillStyle = 'rgba(0,0,0,.18)'; g.beginPath(); g.arc(W / 2, 470, 250, 0, 6.283); g.fill();
+  try { g.drawImage(await loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(CHAR[t.key])), W / 2 - 250, 220, 500, 500); } catch (e) {}
+  g.fillStyle = '#F6EBD3'; g.font = `800 96px ${FONT}`; g.fillText(T.name, W / 2, 850);
+  let y = 920;
+  if (t.unknown) { g.fillStyle = '#E8B65A'; g.font = `700 44px ${FONT}`; g.fillText(UNKNOWN.tag, W / 2, y); y += 70; }
+  g.fillStyle = 'rgba(246,235,211,.85)'; g.font = `400 38px ${FONT}`;
+  y = wrap(g, t.unknown ? UNKNOWN.desc : T.desc, W / 2, y, 860, 56) + 30;
+  // 숫자 상자
+  const bx = 90, bw = W - 180, rows = [['올해 넣은 돈', n(r.paid) + '만원'], ['공제 한도 채움', r.pct + '%'], ['예상 세액공제액', '약 ' + f1(r.credit) + '만원']];
+  g.fillStyle = '#F6EBD3';
+  g.beginPath(); g.roundRect ? g.roundRect(bx, y, bw, 390, 36) : g.rect(bx, y, bw, 390); g.fill();
+  rows.forEach(([k, v], i) => {
+    const ry = y + 105 + i * 105;
+    g.textAlign = 'left'; g.fillStyle = 'rgba(14,26,51,.7)'; g.font = `500 38px ${FONT}`; g.fillText(k, bx + 50, ry);
+    g.textAlign = 'right'; g.fillStyle = '#0E1A33'; g.font = `800 54px ${FONT}`; g.fillText(v, bx + bw - 50, ry);
+  });
+  y += 470;
+  g.textAlign = 'center'; g.fillStyle = '#E8B65A'; g.font = `700 38px ${FONT}`;
+  y = wrap(g, data.line, W / 2, y, 880, 56);
+  g.fillStyle = 'rgba(246,235,211,.55)'; g.font = `400 25px ${FONT}`;
+  wrap(g, DISC, W / 2, H - 150, 940, 38);
+  return new Promise(ok => cv.toBlob(ok, 'image/png'));
+}
+const FILE = `pension-wrapped-${Y}.png`;
+async function savePNG() {
+  const blob = await poster(), url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = FILE; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+async function share() {
+  const text = `나의 연금 Wrapped ${Y} — 나는 '${data.T.name}'`;
+  let payload = { title: `나의 연금 Wrapped ${Y}`, text };
+  try {
+    const file = new File([await poster()], FILE, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) payload.files = [file];
+    else if (/^https?:/.test(location.protocol)) payload.url = location.href;
+    await navigator.share(payload);
+  } catch (e) { /* 사용자가 취소 */ }
+}
+
+fx.size();
+fx.set('snow');
+})();
+</script>
+</body>
+</html>
